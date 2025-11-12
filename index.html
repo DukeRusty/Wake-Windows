@@ -3,15 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wake Windows (EST)</title>
+  <title>Wake Windows – E‑Ink Friendly</title>
   <style>
+    /* E‑ink friendly: light background, minimal fills, strong borders, no animations */
     :root{
-      --bg:#0b0f14;
-      --card:#121821;
-      --fg:#e6edf3;
-      --muted:#96a3b1;
-      --accent:#5dd4ff;
-      --good:#7ee787;
+      --bg:#fafafa;
+      --card:#ffffff;
+      --fg:#111111;
+      --muted:#444444;
+      --accent:#0b57d0;    /* blue that prints well on grayscale */
+      --border:#cfcfcf;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
       --sans: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial, "Apple Color Emoji","Segoe UI Emoji", "Segoe UI Symbol";
     }
@@ -21,135 +22,173 @@
       background:var(--bg);
       color:var(--fg);
       font-family:var(--sans);
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
       display:flex;
       align-items:center;
       justify-content:center;
     }
-    .wrap{
-      width:100%;
-      max-width: 820px;
-      padding:20px 22px;
-      box-sizing:border-box;
-    }
+    .wrap{ width:100%; max-width:860px; padding:16px; box-sizing:border-box; }
     .card{
-      background:linear-gradient(180deg,rgba(255,255,255,0.06),transparent 60%), var(--card);
-      border:1px solid rgba(255,255,255,0.08);
-      border-radius:16px;
-      padding:22px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+      background:var(--card);
+      border:1px solid var(--border);
+      border-radius:12px;
+      padding:18px 18px;
     }
     h1{
-      margin:0 0 6px 0;
+      margin:0 0 2px 0;
+      font-size:20px;
       font-weight:700;
-      font-size:22px;
-      letter-spacing:0.2px;
+      letter-spacing:.2px;
     }
     .sub{
       color:var(--muted);
       font-size:13px;
-      margin-bottom:16px;
+      margin-bottom:8px;
     }
-    .row{
-      display:flex;
-      flex-wrap:wrap;
-      gap:14px;
-      margin-top:10px;
+    .grid{
+      display:grid;
+      grid-template-columns: 1fr auto auto;
+      gap:8px 12px;
+      align-items:center;
+      margin-top:8px;
     }
-    .pill{
-      background:rgba(93,212,255,0.08);
-      border:1px solid rgba(93,212,255,0.35);
-      border-radius:12px;
-      padding:10px 14px;
+    .hdr{
+      color:var(--muted);
+      font-size:12px;
+      border-bottom:1px solid var(--border);
+      padding-bottom:6px;
+      margin-top:8px;
+      grid-column:1/-1;
+    }
+    .time{
       font-family:var(--mono);
-      font-size:18px;
-      letter-spacing:0.5px;
+      font-size:22px;
+      letter-spacing:.3px;
+    }
+    .meta{
+      font-size:14px;
+      color:var(--muted);
+      white-space:nowrap;
+    }
+    .badge{
+      border:1px solid var(--accent);
+      color:var(--accent);
+      border-radius:999px;
+      padding:2px 8px;
+      font-size:12px;
+      font-weight:600;
+      white-space:nowrap;
     }
     .now{
-      color:var(--accent);
       font-family:var(--mono);
+      color:var(--accent);
     }
     .cfg{
-      display:flex;
-      gap:18px;
       color:var(--muted);
       font-size:12px;
       margin-top:8px;
+      display:flex;
+      gap:14px;
       flex-wrap:wrap;
     }
     .foot{
-      margin-top:14px;
       color:var(--muted);
       font-size:12px;
+      margin-top:6px;
+    }
+    @media (max-width:520px){
+      .grid{ grid-template-columns: 1fr; }
+      .meta,.badge{ justify-self:start; }
     }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="card">
-      <h1>Wake Windows (EST)</h1>
+      <h1>Wake Windows (EST / America/New_York)</h1>
       <div class="sub">
         <span id="now" class="now"></span>
         <span> · fall-asleep buffer <span id="buf"></span> min · 90‑min cycles</span>
       </div>
-      <div class="row" id="times"></div>
+
+      <div class="hdr">Next ideal wake times</div>
+      <div id="rows" class="grid" aria-live="polite" aria-atomic="true"></div>
+
       <div class="cfg">
         <div>Timezone: <b>America/New_York</b></div>
-        <div>Cycles: <b id="cyclesCount"></b></div>
+        <div>Cycles shown: <b id="cyclesCount"></b></div>
+        <div>Refresh: <b id="refreshM"></b> min (reduced for e‑ink)</div>
       </div>
-      <div class="foot">Updates automatically every minute.</div>
+      <div class="foot">Tip: set your TRMNL refresh ≥ the interval above to avoid extra flicker.</div>
     </div>
   </div>
 
 <script>
 (function(){
-  // ---- Config you might tweak ----
-  const timeZone = "America/New_York"; // fixed to EST/EDT
-  const fallAsleepMinutes = 15;        // buffer before first cycle
-  const cycles = 5;                    // number of wake windows to show
-  // --------------------------------
+  // ---------- Config (tweak here) ----------
+  const timeZone = "America/New_York";  // fixed to EST/EDT
+  const fallAsleepMinutes = 15;         // buffer before first cycle
+  const cycleList = [1,2,3,4,5,6];          // cycles to show (3=4.5h .. 6=9h)
+  const refreshEveryMinutes = 5;        // fewer updates for e‑ink
+  // ----------------------------------------
 
-  const timesEl = document.getElementById("times");
+  const rows = document.getElementById("rows");
   const nowEl = document.getElementById("now");
   const bufEl = document.getElementById("buf");
   const cyclesEl = document.getElementById("cyclesCount");
+  const refreshEl = document.getElementById("refreshM");
 
-  bufEl.textContent = fallAsleepMinutes.toString();
-  cyclesEl.textContent = cycles.toString();
+  bufEl.textContent = String(fallAsleepMinutes);
+  cyclesEl.textContent = String(cycleList.length);
+  refreshEl.textContent = String(refreshEveryMinutes);
 
-  const fmt = new Intl.DateTimeFormat("en-US", {
+  const timeFmt = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
     timeZone
   });
 
-  function format(d){
-    return fmt.format(d);
+  function formatTime(d){
+    return timeFmt.format(d);
   }
 
   function render(){
     const now = new Date();
-    nowEl.textContent = "Now: " + fmt.format(now);
+    nowEl.textContent = "Now: " + formatTime(now);
 
+    rows.innerHTML = "";
     const base = new Date(now.getTime() + fallAsleepMinutes * 60000);
-    const list = [];
-    for(let i=1;i<=cycles;i++){
-      const d = new Date(base.getTime() + i * 90 * 60000);
-      list.push(format(d));
-    }
 
-    timesEl.innerHTML = "";
-    list.forEach(t => {
-      const el = document.createElement("div");
-      el.className = "pill";
-      el.textContent = t;
-      timesEl.appendChild(el);
-    });
+    for(const cycles of cycleList){
+      const sleepMinutes = cycles * 90;     // actual sleep (excludes buffer)
+      const totalMinutes = sleepMinutes;    // for "sleep you get"
+      const wakeDate = new Date(base.getTime() + sleepMinutes * 60000);
+
+      const rowTime = document.createElement("div");
+      rowTime.className = "time";
+      rowTime.textContent = formatTime(wakeDate);
+
+      const rowMeta = document.createElement("div");
+      rowMeta.className = "meta";
+      const hours = Math.floor(totalMinutes/60);
+      const minutes = totalMinutes % 60;
+      rowMeta.textContent = `${hours}h ${String(minutes).padStart(2,"0")}m sleep`;
+
+      const rowBadge = document.createElement("div");
+      rowBadge.className = "badge";
+      rowBadge.textContent = `${cycles} cycles`;
+
+      rows.appendChild(rowTime);
+      rows.appendChild(rowMeta);
+      rows.appendChild(rowBadge);
+    }
   }
 
   render();
-  // update once per minute so the first slot rolls forward cleanly
-  setInterval(render, 60000);
+  // Update on a reduced cadence to minimize ghosting on e‑ink
+  setInterval(render, refreshEveryMinutes * 60000);
 })();
 </script>
 </body>
